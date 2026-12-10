@@ -5460,7 +5460,7 @@ html[data-theme="dark"] .splash-letter {color:#f2f6f0}
         sessionStorage.setItem("br-project",p?.id||"");
         if (render) renderAll();
       }
-      async function enter(user, invite) {
+      async function enter(user, invite, prepared) {
         state.authUser = {...user,user_metadata:{full_name:user.name}};
         state.roleIntent = user.role;
 
@@ -5469,10 +5469,10 @@ html[data-theme="dark"] .splash-letter {color:#f2f6f0}
         if(invite && user.role === "client"){
           try{joined=(await api("join",{invite})).project.id}catch(error){joinError=error}
         }
-        projectList = (await api("projects")).projects;
+        projectList = prepared?.projects || (await api("projects")).projects;
         const pid = joined || projectList.find(x => x.id === sessionStorage.getItem("br-project"))?.id || projectList[0]?.id;
-        applyProject(pid ? (await api("projects/"+pid)).project : null);
-        if(user.role==="freelancer") {
+        applyProject(prepared ? prepared.project : pid ? (await api("projects/"+pid)).project : null);
+        if(user.role==="freelancer" && !prepared) {
           const draft=localStorage.getItem(DRAFT_AUTOSAVE_KEY+":"+user.id);
           if(draft){try{const saved=JSON.parse(draft);if((saved.projectId||null)===(pid||null))state.message=saved.message||""}catch{}}
         }
@@ -5522,15 +5522,43 @@ html[data-theme="dark"] .splash-letter {color:#f2f6f0}
           ${demo ? '<button type="button" data-action="demo-reset" class="btn-pill-outline px-3 py-1.5 text-[12px]">Reset example data</button><button type="button" data-action="demo-exit" class="btn-pill-outline px-3 py-1.5 text-[12px]">Exit demo</button>' : ""}
           ${demo ? Object.entries(PRESETS).map(([key,preset])=>`<button type="button" data-action="demo-example" data-key="${key}" class="btn-pill-outline px-3 py-1.5 text-[12px]">${escapeHtml(preset.label)}</button>`).join("") : ""}`;
       }
+      let openingDemo = false;
       async function startDemo(role, reset = false) {
-        flushDraft();
-        const {user} = await api(reset ? "demo/reset" : "demo/start", {role});
-        pendingAnalysis = null;
-        activeProject = null;
-        resetMarketplace();
-        await enter(user);
-        await loadExample("localShop");
-        showToast("Demo loaded. All example records are sample data.");
+        if (openingDemo) return;
+        openingDemo = true;
+        const controls = Array.from(document.querySelectorAll('[data-action^="demo-"]'))
+          .map(button => ({ button, disabled: button.disabled, label: button.textContent }));
+        controls.forEach(({button}) => {
+          button.disabled = true;
+          if (button.dataset.role === role || button.dataset.action === "demo-login")
+            button.textContent = "Opening demo…";
+        });
+        const notice = document.createElement("div");
+        notice.setAttribute("role", "status");
+        notice.setAttribute("aria-live", "polite");
+        notice.id = "demoLoadingNotice";
+        notice.className = "surface-card px-5 py-3";
+        notice.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9999;max-width:90vw;font-size:14px";
+        notice.textContent = reset ? "Preparing fresh example data…" : "Opening your example workspace…";
+        document.body.append(notice);
+        try {
+          flushDraft();
+          const result = await api(reset ? "demo/reset" : "demo/start", {role});
+          pendingAnalysis = null;
+          activeProject = null;
+          resetMarketplace();
+          await enter(result.user, null, result.projects ? result : undefined);
+          if (result.projects) goToStep(role === "client" ? 3 : 2);
+          else await loadExample("localShop");
+          showToast("Demo ready");
+        } finally {
+          openingDemo = false;
+          notice.remove();
+          controls.forEach(({button, disabled, label}) => {
+            button.disabled = disabled;
+            button.textContent = label;
+          });
+        }
       }
       async function loadExample(key) {
         flushDraft();
