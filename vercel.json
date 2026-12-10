@@ -1,0 +1,7 @@
+{
+  "functions": { "api/handler.js": { "includeFiles": "lib/**", "maxDuration": 60 } },
+  "rewrites": [
+    { "source": "/api/:route*", "destination": "/api/handler?route=:route*" },
+    { "source": "/", "destination": "/index.html" }
+  ]
+}
